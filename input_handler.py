@@ -84,9 +84,15 @@ def _count_fingers(lms) -> int:
 
 
 class InputHandler:
-    def __init__(self, camera_index: int = 0, rotate_cw: bool = True):
-        self._rotate_cw = rotate_cw
-        self._cap        = self._open_camera(camera_index)
+    def __init__(self, camera_index: int = 0, rotate_cw = 'auto'):
+        """
+        rotate_cw:
+          'auto' — detect automatically (rotates if frame is taller than wide)
+          True   — always rotate 90° clockwise
+          False  — never rotate
+        """
+        self._rotate_cw_setting = rotate_cw
+        self._cap               = self._open_camera(camera_index)
         self._setup_mediapipe()
         self._start_capture_thread()
 
@@ -117,8 +123,16 @@ class InputHandler:
                 ok, frame = self._cap.read()
                 if not ok or frame is None:
                     continue
-                # Rotate + flip
-                if self._rotate_cw:
+                # Rotate only if needed
+                if self._rotate_cw_setting == 'auto':
+                    # Sideways camera: height > width means 90° rotated
+                    should_rotate = frame.shape[0] > frame.shape[1]
+                elif self._rotate_cw_setting is True:
+                    should_rotate = True
+                else:
+                    should_rotate = False
+
+                if should_rotate:
                     frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
                 frame = cv2.flip(frame, 1)
 

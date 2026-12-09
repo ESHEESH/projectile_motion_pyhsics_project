@@ -76,7 +76,7 @@ SFX_HIT     = os.path.join(_ASSETS_DIR, "roblox-death-sound_1.mp3")
 
 # ── Game objects ──────────────────────────────────────────────────────
 gs     = GameState()
-inp    = InputHandler(camera_index=0, rotate_cw=True)
+inp    = InputHandler(camera_index=0, rotate_cw='auto')
 bgm    = AudioManager(os.path.join(_ASSETS_DIR, "atlasaudio-game-game-music-576637.mp3"))
 bgm.start_bgm(volume=450)
 canvas = np.zeros((GH, GW, 3), dtype=np.uint8)
