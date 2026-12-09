@@ -1,0 +1,13 @@
+# PyInstaller build output
+dist/
+build/
+*.spec
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Misc
+*.zip
+*.log
