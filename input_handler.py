@@ -108,18 +108,73 @@ class InputHandler:
     def _start_capture_thread(self):
         self._raw_frame  = None
         self._frame_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._latest_state = HandState()
         self._running    = True
 
-        def _grab():
+        def _worker():
             while self._running:
                 ok, frame = self._cap.read()
-                if ok and frame is not None:
-                    with self._frame_lock:
-                        self._raw_frame = frame
+                if not ok or frame is None:
+                    continue
+                # Rotate + flip
+                if self._rotate_cw:
+                    frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+                frame = cv2.flip(frame, 1)
 
-        threading.Thread(target=_grab, daemon=True).start()
+                # Downsample for detection (faster MediaPipe inference)
+                small = cv2.resize(frame, (320, 240), interpolation=cv2.INTER_NEAREST)
+                rgb   = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+                fh, fw = frame.shape[:2]
+                sh, sw = small.shape[:2]
+
+                lms_list, cls_list   = self._detect(rgb)
+                left_lms, right_lms  = self._classify(lms_list, cls_list)
+
+                state = HandState(frame_bgr=frame)
+
+                if left_lms:
+                    lm = left_lms.landmark[0]
+                    # Scale back to full frame coords
+                    state.left_wrist    = (lm.x, lm.y)
+                    state.left_wrist_px = (int(lm.x * fw), int(lm.y * fh))
+
+                if right_lms:
+                    lm = right_lms.landmark[0]
+                    state.right_wrist    = (lm.x, lm.y)
+                    state.right_wrist_px = (int(lm.x * fw), int(lm.y * fh))
+                    state.right_palm_open = _is_palm_open(right_lms)
+
+                left_fist  = _is_fist(left_lms)  if left_lms  else False
+                right_fist = _is_fist(right_lms) if right_lms else False
+                state.both_fists = left_fist and right_fist
+
+                if right_lms:
+                    state.finger_count = _count_fingers(right_lms)
+                elif left_lms:
+                    state.finger_count = _count_fingers(left_lms)
+
+                if left_lms and right_lms:
+                    state.both_visible = True
+                    lw = state.left_wrist
+                    rw = state.right_wrist
+
+                    pull_norm        = _dist(lw, rw)
+                    clamped          = max(0.0, (pull_norm - MIN_PULL_NORM) /
+                                                 (MAX_PULL_NORM - MIN_PULL_NORM))
+                    state.draw_power = min(clamped, 1.0)
+
+                    ry              = rw[1]
+                    t               = 1.0 - (ry - ANGLE_TOP_Y) / max(ANGLE_BOT_Y - ANGLE_TOP_Y, 0.01)
+                    state.angle_deg = max(0.0, min(85.0, t * 85.0))
+
+                with self._state_lock:
+                    self._latest_state = state
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _get_latest_frame(self):
+        # kept for compatibility but unused now
         with self._frame_lock:
             return self._raw_frame
 
@@ -152,62 +207,9 @@ class InputHandler:
 
     # ── public read ───────────────────────────────────────────────────
     def read(self) -> HandState:
-        raw = self._get_latest_frame()
-        if raw is None:
-            return HandState()
-
-        frame = raw.copy()
-        if self._rotate_cw:
-            frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
-        frame = cv2.flip(frame, 1)
-        fh, fw = frame.shape[:2]
-        rgb    = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-
-        lms_list, cls_list   = self._detect(rgb)
-        left_lms, right_lms  = self._classify(lms_list, cls_list)
-
-        state = HandState(frame_bgr=frame)
-
-        if left_lms:
-            lm = left_lms.landmark[0]
-            state.left_wrist    = (lm.x, lm.y)
-            state.left_wrist_px = (int(lm.x * fw), int(lm.y * fh))
-
-        if right_lms:
-            lm = right_lms.landmark[0]
-            state.right_wrist    = (lm.x, lm.y)
-            state.right_wrist_px = (int(lm.x * fw), int(lm.y * fh))
-            state.right_palm_open = _is_palm_open(right_lms)
-
-        # Fist detection
-        left_fist  = _is_fist(left_lms)  if left_lms  else False
-        right_fist = _is_fist(right_lms) if right_lms else False
-        state.both_fists = left_fist and right_fist
-
-        # Finger count for menu (prefer right hand)
-        if right_lms:
-            state.finger_count = _count_fingers(right_lms)
-        elif left_lms:
-            state.finger_count = _count_fingers(left_lms)
-
-        if left_lms and right_lms:
-            state.both_visible = True
-            lw = state.left_wrist
-            rw = state.right_wrist
-
-            # Power = normalised distance between both wrists
-            pull_norm        = _dist(lw, rw)
-            clamped          = max(0.0, (pull_norm - MIN_PULL_NORM) /
-                                         (MAX_PULL_NORM - MIN_PULL_NORM))
-            state.draw_power = min(clamped, 1.0)
-
-            # Angle = right wrist height
-            # y_norm close to ANGLE_TOP_Y → 85°, close to ANGLE_BOT_Y → 0°
-            ry               = rw[1]
-            t                = 1.0 - (ry - ANGLE_TOP_Y) / max(ANGLE_BOT_Y - ANGLE_TOP_Y, 0.01)
-            state.angle_deg  = max(0.0, min(85.0, t * 85.0))
-
-        return state
+        """Return latest HandState computed by the background thread — never blocks."""
+        with self._state_lock:
+            return self._latest_state
 
     def release(self):
         self._running = False

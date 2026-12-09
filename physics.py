@@ -5,25 +5,31 @@ import math
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
-GRAVITY = 500.0        # pixels per second squared (downward)
+GRAVITY = 320.0        # pixels per second squared — lowered so full-power shots reach across WORLD_W
 SCALE   = 1.0          # px per metre if needed later
 
 @dataclass
 class Arrow:
-    x:     float
-    y:     float
-    vx:    float
-    vy:    float
-    owner: str          # "player" or "ai"
-    alive: bool = True
-    trail: List[Tuple[int,int]] = field(default_factory=list)
-    TRAIL_LEN: int = 18
+    x:          float
+    y:          float
+    vx:         float
+    vy:         float
+    owner:      str          # "player" or "ai"
+    is_sharp:   bool = False # False = blunt (turtle shell, knocks back); True = sharp (arrow, pierces)
+    bounced:    bool = False # True after blunt impact bounce
+    alive:      bool = True
+    spin_deg:   float = 0.0
+    spin_speed: float = 540.0  # degrees per second for spinning turtle shell
+    trail:      List[Tuple[int,int]] = field(default_factory=list)
+    TRAIL_LEN:  int = 18
 
     def update(self, dt: float) -> None:
         """Advance physics one timestep dt (seconds)."""
         self.vy += GRAVITY * dt
         self.x  += self.vx * dt
         self.y  += self.vy * dt
+        direction = 1.0 if self.vx >= 0 else -1.0
+        self.spin_deg = (self.spin_deg + direction * self.spin_speed * dt) % 360.0
         self.trail.append((int(self.x), int(self.y)))
         if len(self.trail) > self.TRAIL_LEN:
             self.trail.pop(0)

@@ -1,31 +1,33 @@
 # entities.py
-# Player and AI entity definitions. No drawing, no physics, no input.
+# Player and AI entity definitions with knockback physics. No drawing, no input.
 
-import math
 import random
 from physics import solve_angle
 
-# ── Stickman body proportions (pixels) ────────────────────────────────
-HEAD_R      = 22
-TORSO_H     = 55
-ARM_L       = 38
-LEG_H       = 48
-BODY_W      = 20     # half-width of hitbox
-BODY_H      = HEAD_R * 2 + TORSO_H + LEG_H   # ~147 px
+# ── Character proportions (pixels, matching Fernando sprite) ───────────
+HEAD_R      = 26
+TORSO_H     = 70
+ARM_L       = 44
+LEG_H       = 60
+BODY_W      = 34     # half-width of hitbox
+BODY_H      = 180    # full sprite render height
 
-MAX_HP      = 10
-MAX_SPEED   = 900.0  # px/s at power=1.0
+MAX_HP      = 3
+MAX_SPEED   = 1400.0  # px/s at power=1.0 — covers full WORLD_W separation at 45°
+KB_GRAVITY  = 1100.0  # px/s^2 for knockback hop
 
 
-class Player:
-    """Human-controlled archer (left side, faces right)."""
-    facing  = 1          # shoots right
-    color   = (60, 200, 60)
+class Fighter:
+    """Shared base for Player and AIPlayer with knockback & ground physics."""
+    facing = 1
+    color  = (60, 200, 60)
 
     def __init__(self, x: float, ground_y: float):
-        self.x        = x
-        self.ground_y = ground_y
-        self.foot_y   = ground_y
+        self.x        = float(x)
+        self.ground_y = float(ground_y)
+        self.foot_y   = float(ground_y)
+        self.vx       = 0.0
+        self.vy       = 0.0
         self.hp       = MAX_HP
         self.alive    = True
 
@@ -40,60 +42,67 @@ class Player:
 
     @property
     def bow_origin(self):
-        """Where the arrow launches from (roughly hand height)."""
+        """Where the projectile launches from (throwing hand height)."""
         return (self.x + self.facing * (BODY_W + 10),
                 self.foot_y - LEG_H - TORSO_H * 0.65)
 
     def take_hit(self):
         self.hp -= 1
         if self.hp <= 0:
+            self.hp = 0
             self.alive = False
+
+    def apply_knockback(self, direction: int, strength: float):
+        """Knock the fighter backward with a small hop."""
+        self.vx = direction * strength
+        self.vy = -min(260.0, strength * 0.42)
+
+    def update_physics(self, dt: float, world_w: int, margin: float = 120.0):
+        """Advance knockback velocity, gravity, ground friction, wall bounce."""
+        if abs(self.vx) > 0.5 or self.foot_y < self.ground_y or self.vy != 0.0:
+            self.x      += self.vx * dt
+            self.foot_y += self.vy * dt
+            self.vy     += KB_GRAVITY * dt
+
+            # Ground landing
+            if self.foot_y >= self.ground_y:
+                self.foot_y = self.ground_y
+                self.vy     = 0.0
+                self.vx    *= max(0.0, 1.0 - dt * 5.5)
+                if abs(self.vx) < 8.0:
+                    self.vx = 0.0
+
+            # Wall bounce — reverse horizontal velocity and push inside
+            if self.x < margin:
+                self.x  = margin
+                self.vx = abs(self.vx) * 0.6   # bounce forward (rightward)
+            elif self.x > float(world_w) - margin:
+                self.x  = float(world_w) - margin
+                self.vx = -abs(self.vx) * 0.6  # bounce forward (leftward)
 
     def hitbox(self):
         """Returns (cx, cy, half_w, half_h)."""
         return (self.cx, self.cy, BODY_W, BODY_H // 2)
 
 
-class AIPlayer:
-    """AI-controlled archer (right side, faces left)."""
+class Player(Fighter):
+    """Human-controlled fighter (left side, faces right)."""
+    facing = 1
+    color  = (60, 200, 60)
+
+
+class AIPlayer(Fighter):
+    """AI-controlled fighter (right side, faces left)."""
     facing = -1
     color  = (220, 60, 60)
 
     def __init__(self, x: float, ground_y: float, difficulty: str = "normal"):
-        self.x          = x
-        self.ground_y   = ground_y
-        self.foot_y     = ground_y
-        self.hp         = MAX_HP
-        self.alive      = True
+        super().__init__(x, ground_y)
         self.difficulty = difficulty.lower()
-
-    @property
-    def cx(self) -> float:
-        return self.x
-
-    @property
-    def cy(self) -> float:
-        return self.foot_y - LEG_H - TORSO_H // 2
-
-    @property
-    def bow_origin(self):
-        return (self.x + self.facing * (BODY_W + 10),
-                self.foot_y - LEG_H - TORSO_H * 0.65)
-
-    def take_hit(self):
-        self.hp -= 1
-        if self.hp <= 0:
-            self.alive = False
-
-    def hitbox(self):
-        return (self.cx, self.cy, BODY_W, BODY_H // 2)
 
     def compute_shot(self, target_cx: float, target_cy: float) -> tuple:
         """
         Returns (angle_deg, power) based on difficulty.
-        Easy   : big random spread
-        Normal : medium spread
-        Hard   : solves exact trajectory + tiny spread
         """
         ox, oy = self.bow_origin
 
