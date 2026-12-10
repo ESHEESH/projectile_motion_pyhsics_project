@@ -6,31 +6,33 @@ import time
 
 
 class Phase(Enum):
-    MENU        = auto()   # difficulty select screen
-    PLAYER_READY = auto()  # player must show both fists before aiming
-    PLAYER_AIM  = auto()   # player is aiming (hand input active)
-    PLAYER_SHOT = auto()   # arrow in flight (player's)
-    AI_THINK    = auto()   # brief pause before AI shoots
-    AI_SHOT     = auto()   # arrow in flight (AI's)
-    HIT_PAUSE   = auto()   # short freeze after a hit
-    ROUND_OVER  = auto()   # win / lose screen
+    MODE_SELECT  = auto()  # landing: choose PvAI or PvP
+    MENU         = auto()  # difficulty select (PvAI only)
+    PLAYER_READY = auto()  # player 1 must show both fists
+    PLAYER_AIM   = auto()  # player 1 aiming
+    PLAYER_SHOT  = auto()  # player 1 arrow in flight
+    P2_READY     = auto()  # player 2 must show both fists (PvP)
+    P2_AIM       = auto()  # player 2 aiming (PvP)
+    P2_SHOT      = auto()  # player 2 arrow in flight (PvP)
+    AI_THINK     = auto()  # AI thinking pause
+    AI_SHOT      = auto()  # AI arrow in flight
+    HIT_PAUSE    = auto()  # freeze after a hit
+    ROUND_OVER   = auto()  # win / lose screen
 
 
 class GameState:
     def __init__(self):
-        self.phase         = Phase.MENU
-        self.difficulty    = "normal"   # "easy" | "normal" | "hard"
-        self.round_num     = 1
-        self.arrow         = None       # active Arrow object (or None)
-        self.phase_start   = time.time()
-        self.message       = ""         # displayed centre-screen
-        self.last_hit_who  = None       # "player" | "ai" | None
+        self.phase      = Phase.MODE_SELECT
+        self.mode       = "pvai"       # "pvai" | "pvp"
+        self.difficulty = "normal"
+        self.round_num  = 1
+        self.arrow      = None
+        self.phase_start = time.time()
+        self.message    = ""
+        self.last_hit_who = None       # "player" | "ai" / "p2"
+        self.shot_angle = 0.0
+        self.shot_power = 0.0
 
-        # Shot snapshot (set when player fires, read by renderer)
-        self.shot_angle    = 0.0
-        self.shot_power    = 0.0
-
-    # ── transitions ───────────────────────────────────────────────────
     def go(self, phase: Phase, message: str = ""):
         self.phase       = phase
         self.phase_start = time.time()
@@ -39,9 +41,11 @@ class GameState:
     def phase_elapsed(self) -> float:
         return time.time() - self.phase_start
 
-    # ── helpers ───────────────────────────────────────────────────────
     def set_difficulty(self, d: str):
         self.difficulty = d
+
+    def set_mode(self, m: str):
+        self.mode = m
 
     def next_round(self):
         self.round_num += 1

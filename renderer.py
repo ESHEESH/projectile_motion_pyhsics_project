@@ -656,7 +656,106 @@ def draw_aim_hud(canvas: np.ndarray, angle_deg: float, power: float,
     cv2.line(canvas, (tx, bar_y - 3), (tx, bar_y + 15), (0, 255, 0), 2)
 
 
-def draw_message(canvas: np.ndarray, msg: str, sub: str = ""):
+def draw_mode_select(canvas: np.ndarray, gesture_count: int = 0,
+                     hold_progress: float = 0.0, held_num: int = 0):
+    """
+    Landing page: hold 1 finger = PvAI, hold 2 fingers = PvP.
+    """
+    h, w = canvas.shape[:2]
+    draw_scene(canvas, cam_x=0.0)
+
+    # Title
+    title = "BOW MASTER"
+    (tw, _), _ = cv2.getTextSize(title, cv2.FONT_HERSHEY_DUPLEX, 3.0, 5)
+    cv2.putText(canvas, title, (w // 2 - tw // 2, h // 4),
+                cv2.FONT_HERSHEY_DUPLEX, 3.0, COL_GOLD, 5)
+
+    sub = "Choose your mode"
+    (sw, _), _ = cv2.getTextSize(sub, cv2.FONT_HERSHEY_SIMPLEX, 1.0, 2)
+    cv2.putText(canvas, sub, (w // 2 - sw // 2, h // 4 + 60),
+                cv2.FONT_HERSHEY_SIMPLEX, 1.0, COL_WHITE, 2)
+
+    options = [
+        (1, "1",  "PLAYER VS AI",  "Solo",   (50, 200, 50)),
+        (2, "2",  "PLAYER VS PLAYER", "Local 1v1", (50, 150, 220)),
+    ]
+
+    card_w, card_h = 340, 240
+    gap            = 80
+    total_w        = len(options) * card_w + gap
+    start_x        = w // 2 - total_w // 2
+    card_y         = h // 2 - card_h // 2 + 40
+
+    for i, (num, symbol, label, sublabel, col) in enumerate(options):
+        cx = start_x + i * (card_w + gap)
+        is_sel = (gesture_count == num)
+
+        bg  = (30, 30, 50) if not is_sel else tuple(max(0, c - 70) for c in col)
+        bdr = col if is_sel else (120, 120, 120)
+        thk = 4   if is_sel else 1
+
+        cv2.rectangle(canvas, (cx, card_y), (cx + card_w, card_y + card_h), bg, -1)
+        cv2.rectangle(canvas, (cx, card_y), (cx + card_w, card_y + card_h), bdr, thk)
+
+        # Finger number
+        (nw, _), _ = cv2.getTextSize(str(num), cv2.FONT_HERSHEY_DUPLEX, 4.5, 7)
+        cv2.putText(canvas, str(num),
+                    (cx + card_w // 2 - nw // 2, card_y + 110),
+                    cv2.FONT_HERSHEY_DUPLEX, 4.5, col, 7)
+
+        # Label
+        (lw2, _), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.85, 2)
+        cv2.putText(canvas, label,
+                    (cx + card_w // 2 - lw2 // 2, card_y + card_h - 44),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.85, col, 2)
+
+        # Sublabel
+        (slw, _), _ = cv2.getTextSize(sublabel, cv2.FONT_HERSHEY_SIMPLEX, 0.65, 1)
+        cv2.putText(canvas, sublabel,
+                    (cx + card_w // 2 - slw // 2, card_y + card_h - 18),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.65, COL_WHITE, 1)
+
+        # Progress arc
+        if is_sel and hold_progress > 0:
+            arc_cx = cx + card_w // 2
+            arc_cy = card_y + card_h // 2
+            angle  = int(360 * hold_progress)
+            cv2.ellipse(canvas, (arc_cx, arc_cy),
+                        (card_w // 2 - 10, card_h // 2 - 10),
+                        -90, 0, 360, (60, 60, 60), 5)
+            cv2.ellipse(canvas, (arc_cx, arc_cy),
+                        (card_w // 2 - 10, card_h // 2 - 10),
+                        -90, 0, angle, col, 7)
+
+    # Bottom hint
+    hint = "Hold  1  or  2  fingers  for  1.5 s  to  select"
+    (hw2, _), _ = cv2.getTextSize(hint, cv2.FONT_HERSHEY_SIMPLEX, 0.85, 2)
+    cv2.putText(canvas, hint, (w // 2 - hw2 // 2, h - 50),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.85, COL_WHITE, 2)
+
+    # Live detection feedback
+    names = {1: "Player vs AI", 2: "Player vs Player"}
+    cols  = {1: (50, 200, 50), 2: (50, 150, 220)}
+    if gesture_count in names:
+        fb = f"Detected: {gesture_count} finger  ->  {names[gesture_count]}"
+        (fw2, _), _ = cv2.getTextSize(fb, cv2.FONT_HERSHEY_SIMPLEX, 0.85, 2)
+        cv2.putText(canvas, fb, (w // 2 - fw2 // 2, h - 15),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.85, cols[gesture_count], 2)
+
+
+def draw_confetti(canvas: np.ndarray, particles: list) -> None:
+    """Draw confetti particles. Each particle: [x, y, vx, vy, color, size, angle]."""
+    for p in particles:
+        x, y, vx, vy, col, size, angle = p
+        pts = np.array([
+            [int(x + size * np.cos(np.radians(angle))),
+             int(y + size * np.sin(np.radians(angle)))],
+            [int(x + size * np.cos(np.radians(angle + 120))),
+             int(y + size * np.sin(np.radians(angle + 120)))],
+            [int(x + size * np.cos(np.radians(angle + 240))),
+             int(y + size * np.sin(np.radians(angle + 240)))],
+        ], dtype=np.int32)
+        cv2.fillPoly(canvas, [pts], col)
     h, w = canvas.shape[:2]
     overlay = canvas.copy()
     cv2.rectangle(overlay, (0, 0), (w, h), (0, 0, 0), -1)
@@ -672,14 +771,14 @@ def draw_message(canvas: np.ndarray, msg: str, sub: str = ""):
 
 
 def draw_menu(canvas: np.ndarray, gesture_count: int = 0,
-              hold_progress: float = 0.0):
+              hold_progress: float = 0.0, title_prefix: str = ""):
     h, w = canvas.shape[:2]
     draw_scene(canvas, cam_x=0.0)
 
-    title = "BOW MASTER"
-    (tw, _), _ = cv2.getTextSize(title, cv2.FONT_HERSHEY_DUPLEX, 3.0, 5)
+    title = f"{title_prefix}SELECT DIFFICULTY" if title_prefix else "SELECT DIFFICULTY"
+    (tw, _), _ = cv2.getTextSize(title, cv2.FONT_HERSHEY_DUPLEX, 2.2, 4)
     cv2.putText(canvas, title, (w // 2 - tw // 2, h // 4),
-                cv2.FONT_HERSHEY_DUPLEX, 3.0, COL_GOLD, 5)
+                cv2.FONT_HERSHEY_DUPLEX, 2.2, COL_GOLD, 4)
 
     options = [
         (1, "1", "EASY",   (50, 200, 50)),
